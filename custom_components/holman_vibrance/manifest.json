@@ -1,9 +1,13 @@
 {
-  "domain": "holman_igardener",
-  "name": "Holman iGardener RGB (Vibrance_RGB)",
+  "domain": "holman_vibrance",
+  "name": "Holman iGardener Vibrance (WW / RGB)",
   "bluetooth": [
     {
       "local_name": "Vibrance_RGB",
+      "connectable": true
+    },
+    {
+      "local_name": "Vibrance_WW",
       "connectable": true
     },
     {
@@ -12,16 +16,16 @@
     }
   ],
   "codeowners": [
-    "@gwaterhouse"
+    "@sventro"
   ],
   "config_flow": true,
   "dependencies": [
     "bluetooth_adapters"
   ],
-  "documentation": "https://github.com/gwaterhouse/holman-igardener-ha",
+  "documentation": "https://github.com/sventro/holman-vibrance-ha",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/gwaterhouse/holman-igardener-ha/issues",
+  "issue_tracker": "https://github.com/sventro/holman-vibrance-ha/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

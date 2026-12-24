@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from custom_components.holman_igardener.recovery import (
+from custom_components.holman_vibrance.recovery import (
     BACKOFF_STEPS_S,
     UNAVAILABLE_AFTER_S,
     UNREACHABLE_REPAIR_S,
@@ -56,10 +56,10 @@ def test_unavailable_due_is_the_shorter_window():
 
 def test_manifest_version():
     manifest = json.loads(
-        (ROOT / "custom_components/holman_igardener/manifest.json").read_text()
+        (ROOT / "custom_components/holman_vibrance/manifest.json").read_text()
     )
-    assert manifest["version"] == "0.3.0"
-    assert manifest["domain"] == "holman_igardener"
+    assert manifest["version"] == "0.4.0"
+    assert manifest["domain"] == "holman_vibrance"
 
 
 def test_issue_id_strips_colons():
@@ -68,10 +68,10 @@ def test_issue_id_strips_colons():
 
 def test_issue_strings_match_and_name_the_power_cycle():
     strings = json.loads(
-        (ROOT / "custom_components/holman_igardener/strings.json").read_text()
+        (ROOT / "custom_components/holman_vibrance/strings.json").read_text()
     )
     english = json.loads(
-        (ROOT / "custom_components/holman_igardener/translations/en.json").read_text()
+        (ROOT / "custom_components/holman_vibrance/translations/en.json").read_text()
     )
     assert strings == english
     issue = strings["issues"]["unreachable"]

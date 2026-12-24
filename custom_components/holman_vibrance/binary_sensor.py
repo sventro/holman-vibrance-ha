@@ -1,4 +1,4 @@
-"""Diagnostic connectivity sensor for Holman iGardener RGB.
+"""Diagnostic connectivity sensor for Holman iGardener Vibrance.
 
 This reports the same sustained-outage latch as the light's availability.
 It stays available and turns off, so an automation can watch for "off"
@@ -16,7 +16,7 @@ from homeassistant.const import CONF_ADDRESS, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, address_slug, device_info
+from .const import DOMAIN, address_slug, device_info, entity_name
 
 
 async def async_setup_entry(
@@ -35,12 +35,13 @@ class HolmanConnectivity(BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_should_poll = False
-    _attr_name = "Holman iGardener RGB Connectivity"
+    _attr_name = "Holman iGardener Connectivity"
 
     def __init__(self, device, address: str) -> None:
         self._device = device
         self._attr_unique_id = f"{address_slug(address)}_connectivity"
-        self._attr_device_info = device_info(address)
+        self._attr_device_info = device_info(address, device.variant)
+        self._attr_name = f"{entity_name(device.variant)} Connectivity"
 
     @property
     def available(self) -> bool:

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- Renamed the integration to Holman iGardener Vibrance and added support for
+  the warm-white `Vibrance_WW` variant alongside `Vibrance_RGB`. The variant
+  is detected from the advertised Bluetooth name.
+- Protocol: per-variant control-frame header; the WW variant has no colour
+  channel (fixed `FF 00 00`) and uses a brightness-0 frame for OFF because
+  the dedicated `00 2E FF` frame returns a GATT error on that controller.
+- The light exposes colour only on the RGB variant.
+- Credited the two upstream projects the protocol knowledge comes from
+  (see README).
+
 ## 0.3.0
 
 - Mark the light unavailable when reconnect and keepalive attempts keep

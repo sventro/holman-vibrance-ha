@@ -1,4 +1,4 @@
-"""BLE connection handling for the Holman iGardener RGB (Vibrance_RGB) controller.
+"""BLE connection handling for Holman iGardener Vibrance controllers (WW / RGB).
 
 The controller accepts a single connection and only advertises briefly after
 power-on or a disconnect. The protocol has no close command. The link is held
@@ -43,6 +43,8 @@ from .const import DOMAIN
 from .protocol import (
     NOTIFY_UUID,
     WRITE_UUID,
+    DEFAULT_VARIANT,
+    VARIANT_WW,
     control_frame,
     identify_frame,
     is_identify_response,
@@ -83,10 +85,11 @@ KEEPALIVE_S = 240.0  # 0024 time frame; harmless, also detects dead links
 
 
 class HolmanDevice:
-    def __init__(self, hass: HomeAssistant, address: str, full_init: bool = True):
+    def __init__(self, hass: HomeAssistant, address: str, full_init: bool = True, variant: str = DEFAULT_VARIANT):
         self.hass = hass
         self.address = address
         self.full_init = full_init
+        self.variant = variant
         self.rgb = (255, 0, 0)
         self.level = 255
         self.on = False
@@ -252,7 +255,7 @@ class HolmanDevice:
             except TimeoutError:
                 _LOGGER.warning("Holman %s: identify notify timed out", self.address)
             when = dt_util.now()
-            frames = (reconnect_init_frames(when, self.rgb, self.level)
+            frames = (reconnect_init_frames(when, self.rgb, self.level, variant=self.variant)
                       if self.full_init else [set_time_frame(when), session_frame()])
             for frame in frames:
                 await self._write(client, frame)
@@ -972,14 +975,14 @@ class HolmanDevice:
             self._command_task = None
 
     async def turn_on(self, rgb=None, level=None):
-        if rgb is not None:
+        if rgb is not None and self.variant != VARIANT_WW:
             self.rgb = tuple(rgb)
         if level is not None:
             self.level = int(level)
         self._bind_command()
         try:
             async with self._lock:
-                await self._send([control_frame(self.rgb, self.level)])
+                await self._send([control_frame(self.rgb, self.level, variant=self.variant)])
             self.on = True
         finally:
             self._unbind_command()
@@ -988,7 +991,7 @@ class HolmanDevice:
         self._bind_command()
         try:
             async with self._lock:
-                await self._send([off_frame()])
+                await self._send([off_frame(variant=self.variant)])
             self.on = False
         finally:
             self._unbind_command()

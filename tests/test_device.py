@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import custom_components.holman_igardener.device as device_mod
-from custom_components.holman_igardener.device import HolmanDevice
+import custom_components.holman_vibrance.device as device_mod
+from custom_components.holman_vibrance.device import HolmanDevice
 
 ADDRESS = "C5:6A:D4:A1:4A:88"
 
@@ -630,14 +630,14 @@ def test_remove_entry_deletes_the_persistent_repair(monkeypatch):
     _created, deleted = _issues(monkeypatch)
 
     async def _body():
-        from custom_components.holman_igardener import async_remove_entry
+        from custom_components.holman_vibrance import async_remove_entry
 
         hass = FakeHass()
         entry = SimpleNamespace(data={"address": ADDRESS})
         await async_remove_entry(hass, entry)
         assert len(deleted) == 1
         args, _kwargs = deleted[0]
-        assert args[1] == "holman_igardener"
+        assert args[1] == "holman_vibrance"
         assert args[2] == "unreachable_c56ad4a14a88"
 
     asyncio.run(_body())
@@ -1105,8 +1105,8 @@ def test_live_link_is_reachable_even_if_the_clock_is_old():
 def test_light_and_connectivity_follow_the_same_latch():
     async def _body():
         _hass, dev = _device()
-        from custom_components.holman_igardener.binary_sensor import HolmanConnectivity
-        from custom_components.holman_igardener.light import HolmanLight
+        from custom_components.holman_vibrance.binary_sensor import HolmanConnectivity
+        from custom_components.holman_vibrance.light import HolmanLight
 
         light = HolmanLight(dev, ADDRESS)
         sensor = HolmanConnectivity(dev, ADDRESS)
@@ -1121,7 +1121,7 @@ def test_light_and_connectivity_follow_the_same_latch():
             assert sensor.entity_category == "diagnostic"
             assert sensor.device_info["identifiers"] == light.device_info["identifiers"]
             assert sensor.device_info["identifiers"] == {
-                ("holman_igardener", "c56ad4a14a88")
+                ("holman_vibrance", "c56ad4a14a88")
             }
             assert light.available is True
             assert sensor.is_on is True
@@ -1147,6 +1147,6 @@ def test_light_and_connectivity_follow_the_same_latch():
 
 
 def test_platforms_include_the_connectivity_sensor():
-    from custom_components.holman_igardener import PLATFORMS
+    from custom_components.holman_vibrance import PLATFORMS
 
     assert PLATFORMS == ["light", "binary_sensor"]

@@ -1,18 +1,20 @@
-"""Holman iGardener RGB (Vibrance_RGB) integration."""
+"""Holman iGardener Vibrance (WW / RGB) integration."""
 from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.const import Platform, CONF_ADDRESS
 from homeassistant.helpers import issue_registry as ir
 from .device import HolmanDevice
-from .const import CONF_FULL_INIT, DOMAIN
+from .const import CONF_FULL_INIT, CONF_VARIANT, DEFAULT_VARIANT, DOMAIN
 from .recovery import unreachable_issue_id
 
 PLATFORMS = [Platform.LIGHT, Platform.BINARY_SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    variant = entry.data.get(CONF_VARIANT, DEFAULT_VARIANT)
     device = HolmanDevice(hass, entry.data[CONF_ADDRESS],
-                          entry.options.get(CONF_FULL_INIT, entry.data.get(CONF_FULL_INIT, True)))
+                          entry.options.get(CONF_FULL_INIT, entry.data.get(CONF_FULL_INIT, True)),
+                          variant=variant)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = device
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     device.async_start()
