@@ -58,7 +58,7 @@ def test_manifest_version():
     manifest = json.loads(
         (ROOT / "custom_components/holman_vibrance/manifest.json").read_text()
     )
-    assert manifest["version"] == "0.4.0"
+    assert manifest["version"] == "0.4.1"
     assert manifest["domain"] == "holman_vibrance"
 
 

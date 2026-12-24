@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- Add `daemon/`: a standalone BLE -> MQTT bridge for a Linux/BlueZ host
+  (for example a Raspberry Pi near the controller). It loads the frame
+  builders from `custom_components/holman_vibrance/protocol.py` so both
+  paths share one protocol implementation, and uses the same identify
+  handshake and init sequence as the integration.
+
 ## 0.4.0
 
 - Renamed the integration to Holman iGardener Vibrance and added support for

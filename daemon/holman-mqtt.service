@@ -1,0 +1,22 @@
+[Unit]
+Description=Holman iGardener Vibrance BLE MQTT bridge
+After=network-online.target bluetooth.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sapper
+Environment=HOLMAN_MAC=AA:BB:CC:DD:EE:FF
+Environment=HOLMAN_VARIANT=WW
+Environment=MQTT_HOST=127.0.0.1
+Environment=MQTT_PORT=1883
+Environment=MQTT_USER=sapper
+Environment=MQTT_PASS=change-me
+Environment=MQTT_TOPIC=homeassistant/light/garden_lights
+Environment=HOLMAN_NAME=Garden Lights
+ExecStart=/usr/bin/python3 /home/sapper/holman-vibrance-ha/daemon/holman_mqtt_daemon.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

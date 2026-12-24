@@ -150,6 +150,17 @@ both can see the controller.
 - Only plain colour/brightness/on/off is supported; scenes, effects and
   schedules from the app are not.
 
+
+## Two ways to run it
+
+- **Home Assistant integration** (this `custom_components/holman_vibrance`):
+  Home Assistant talks to the controller over its own Bluetooth integration —
+  a local adapter on the HA host, or an ESPHome/Shelly Bluetooth proxy.
+- **MQTT bridge daemon** (`daemon/`): for a Linux/BlueZ host (for example a
+  Raspberry Pi) placed near the controller. It publishes a Home Assistant
+  MQTT light entity and shares the same protocol frames. See
+  [daemon/README.md](daemon/README.md).
+
 ## Protocol notes
 
 See [docs/protocol.md](docs/protocol.md). Short version: the controller
