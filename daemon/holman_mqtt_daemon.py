@@ -191,7 +191,7 @@ def set_target_level_threadsafe(level):
 def publish_discovery(client):
     payload = {
         "name": ENTITY_NAME,
-        "unique_id": f"holman_vibrance_{BLE_MAC.replace(':', '').lower()}",
+        "unique_id": f"holman_vibrance_{VARIANT.lower()}_{BLE_MAC.replace(':', '').lower()}",
         "schema": "json",
         "command_topic": COMMAND_TOPIC,
         "state_topic": STATE_TOPIC,
