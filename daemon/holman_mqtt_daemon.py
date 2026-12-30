@@ -177,6 +177,7 @@ async def _open_session():
 
 async def execute_ble_command(level: int) -> bool:
     """Send one command over the persistent link, reconnecting if it dropped."""
+    global ble_client
     frame = build_frame(level)
     async with ble_lock:
         for attempt in range(1, BLE_MAX_ATTEMPTS + 1):
