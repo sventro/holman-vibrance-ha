@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Daemon: persistent BLE link. The scan/connect/handshake sequence runs once;
+  each command is then a single GATT write instead of a fresh scan + connect +
+  handshake (about 20 s on a marginal link). The link is refreshed with the
+  `0x24` set-time frame every `HOLMAN_KEEPALIVE` seconds (default 240) and the
+  command path reconnects automatically if the link drops.
+
 ## 0.4.1
 
 - Add `daemon/`: a standalone BLE -> MQTT bridge for a Linux/BlueZ host

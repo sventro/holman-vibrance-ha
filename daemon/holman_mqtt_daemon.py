@@ -78,6 +78,10 @@ BLE_MAX_ATTEMPTS = int(os.environ.get("HOLMAN_MAX_ATTEMPTS", "5"))
 BLE_RETRY_DELAY = float(os.environ.get("HOLMAN_RETRY_DELAY", "45.0"))
 BLE_COOLDOWN = float(os.environ.get("HOLMAN_COOLDOWN", "1.2"))
 IDENTIFY_TIMEOUT_S = float(os.environ.get("HOLMAN_IDENTIFY_TIMEOUT", "5.0"))
+# Persistent link: keep the GATT connection open and refresh it with the
+# 0x24 set-time frame, so a command is a single write instead of a fresh
+# scan + connect + handshake (about 20 s on a marginal link).
+KEEPALIVE_S = float(os.environ.get("HOLMAN_KEEPALIVE", "240.0"))
 MQTT_RETRY_DELAY = 15.0
 
 # ---------------------------------------------------------------------------
@@ -97,15 +101,29 @@ def build_frame(level: int) -> bytes:
     return bytes(protocol.control_frame(level=level, variant=VARIANT))
 
 
-async def execute_ble_command(level: int) -> bool:
-    """One transactional BLE sequence: scan, connect, handshake, command.
+ble_client = None
+ble_lock = asyncio.Lock()
 
-    The handshake mirrors the Home Assistant integration: subscribe notify,
-    write identify (0x1F) and wait for the reply, then time (0x24),
-    session (0x22) and the four init-slot frames (0x2D), then control (0x2E).
+
+async def _drop_client():
+    """Close and forget the persistent BLE client."""
+    global ble_client
+    client, ble_client = ble_client, None
+    if client is not None:
+        try:
+            await client.disconnect()
+        except Exception:  # noqa: BLE001 - the link is already gone
+            pass
+
+
+async def _open_session():
+    """Scan, connect, subscribe, identify and send the init frames.
+
+    Returns the connected BleakClient stored in ``ble_client`` or None.
     """
-    frame = build_frame(level)
+    global ble_client
     for attempt in range(1, BLE_MAX_ATTEMPTS + 1):
+        client = None
         try:
             print(f"[BLE] Scanning for {BLE_MAC} (attempt {attempt}/{BLE_MAX_ATTEMPTS})...", flush=True)
             device = await BleakScanner.find_device_by_address(BLE_MAC, timeout=BLE_SCAN_TIMEOUT)
@@ -114,27 +132,61 @@ async def execute_ble_command(level: int) -> bool:
                 if attempt < BLE_MAX_ATTEMPTS:
                     await asyncio.sleep(BLE_RETRY_DELAY)
                     continue
-                return False
+                return None
 
             print("[BLE] Target located. Connecting...", flush=True)
-            async with BleakClient(device, timeout=BLE_CONN_TIMEOUT) as client:
-                identify_reply = asyncio.Event()
+            client = BleakClient(device, timeout=BLE_CONN_TIMEOUT)
+            await client.connect()
 
-                def _notify(_char, data):
-                    if protocol.is_identify_response(bytes(data)):
-                        identify_reply.set()
+            identify_reply = asyncio.Event()
 
-                await client.start_notify(protocol.NOTIFY_UUID, _notify)
-                await asyncio.sleep(0.3)
-                await client.write_gatt_char(protocol.WRITE_UUID, protocol.identify_frame(), response=True)
+            def _notify(_char, data):
+                if protocol.is_identify_response(bytes(data)):
+                    identify_reply.set()
+
+            await client.start_notify(protocol.NOTIFY_UUID, _notify)
+            await asyncio.sleep(0.3)
+            await client.write_gatt_char(protocol.WRITE_UUID, protocol.identify_frame(), response=True)
+            try:
+                await asyncio.wait_for(identify_reply.wait(), timeout=IDENTIFY_TIMEOUT_S)
+                print("[BLE] Identify reply received.", flush=True)
+            except asyncio.TimeoutError:
+                print("[BLE WARNING] Identify reply timed out - continuing.", flush=True)
+
+            for init_frame in protocol.reconnect_init_frames(datetime.now(), variant=VARIANT):
+                await client.write_gatt_char(protocol.WRITE_UUID, bytes(init_frame), response=True)
+
+            ble_client = client
+            print("[BLE] Persistent session established.", flush=True)
+            return client
+
+        except Exception as exc:  # noqa: BLE001 - a marginal link raises many types
+            if client is not None:
                 try:
-                    await asyncio.wait_for(identify_reply.wait(), timeout=IDENTIFY_TIMEOUT_S)
-                    print("[BLE] Identify reply received.", flush=True)
-                except asyncio.TimeoutError:
-                    print("[BLE WARNING] Identify reply timed out - continuing.", flush=True)
+                    await client.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            print(f"[BLE WARNING] Interface friction on attempt {attempt}: {exc}", flush=True)
+            if attempt < BLE_MAX_ATTEMPTS:
+                await asyncio.sleep(BLE_RETRY_DELAY)
+            else:
+                print("[BLE ERROR] Maximum physical connection retries exhausted.", flush=True)
+                return None
+    return None
 
-                for init_frame in protocol.reconnect_init_frames(datetime.now(), variant=VARIANT):
-                    await client.write_gatt_char(protocol.WRITE_UUID, bytes(init_frame), response=True)
+
+async def execute_ble_command(level: int) -> bool:
+    """Send one command over the persistent link, reconnecting if it dropped."""
+    frame = build_frame(level)
+    async with ble_lock:
+        for attempt in range(1, BLE_MAX_ATTEMPTS + 1):
+            try:
+                client = ble_client
+                if client is None or not client.is_connected:
+                    ble_client = None
+                    client = await _open_session()
+                    if client is None:
+                        return False
 
                 print(f"[BLE] Dispatching state alteration instruction ({level}%)...", flush=True)
                 try:
@@ -146,15 +198,31 @@ async def execute_ble_command(level: int) -> bool:
                 await asyncio.sleep(0.4)
                 print("[BLE] Transaction complete.", flush=True)
                 return True
+            except Exception as exc:  # noqa: BLE001 - link dropped mid-command
+                print(f"[BLE WARNING] Link dropped during command ({exc}) - reconnecting.", flush=True)
+                await _drop_client()
+        print("[BLE ERROR] Maximum physical connection retries exhausted.", flush=True)
+        return False
 
-        except Exception as exc:  # noqa: BLE001 - a marginal link raises many types
-            print(f"[BLE WARNING] Interface friction on attempt {attempt}: {exc}", flush=True)
-            if attempt < BLE_MAX_ATTEMPTS:
-                await asyncio.sleep(BLE_RETRY_DELAY)
-            else:
-                print("[BLE ERROR] Maximum physical connection retries exhausted.", flush=True)
-                return False
-    return False
+
+async def ble_keepalive_loop():
+    """Refresh the persistent link with the 0x24 set-time frame."""
+    while True:
+        await asyncio.sleep(KEEPALIVE_S)
+        async with ble_lock:
+            client = ble_client
+            if client is None or not client.is_connected:
+                continue
+            try:
+                await client.write_gatt_char(
+                    protocol.WRITE_UUID,
+                    bytes(protocol.set_time_frame(datetime.now())),
+                    response=True,
+                )
+                print("[BLE] Keepalive time frame sent.", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[BLE WARNING] Keepalive failed ({exc}) - closing link.", flush=True)
+                await _drop_client()
 
 
 async def ble_worker_loop():
@@ -253,6 +321,7 @@ async def main():
     main_loop = asyncio.get_running_loop()
     print("Initializing Holman Vibrance MQTT bridge...", flush=True)
     asyncio.create_task(ble_worker_loop())
+    asyncio.create_task(ble_keepalive_loop())
 
     client = mqtt_client.Client(mqtt_client.CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect

@@ -42,6 +42,7 @@ Environment variables:
 | `HOLMAN_RETRY_DELAY` | no | `45.0` | seconds between attempts |
 | `HOLMAN_MAX_ATTEMPTS` | no | `5` | attempts per command |
 | `HOLMAN_IDENTIFY_TIMEOUT` | no | `5.0` | wait for the `0x1F` reply |
+| `HOLMAN_KEEPALIVE` | no | `240.0` | seconds between `0x24` set-time keepalive frames on the persistent link |
 
 ## Running
 
@@ -65,6 +66,10 @@ The daemon expects the repository checked out at
 
 ## Notes
 
+- The daemon holds a **persistent BLE link**: the scan/connect/handshake
+  sequence runs once, then each command is a single GATT write and the link is
+  refreshed with a `0x24` set-time frame every `HOLMAN_KEEPALIVE` seconds. If
+  the link drops the command path reconnects (scan + handshake) as before.
 - The controller accepts only one BLE connection at a time; close the phone
   app while this daemon is in use.
 - One command at a time: the worker debounces to the latest requested level.
