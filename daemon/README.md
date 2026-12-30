@@ -75,3 +75,21 @@ The daemon expects the repository checked out at
 - One command at a time: the worker debounces to the latest requested level.
 - If the link is marginal (RSSI around -90 dBm) most attempts fail; move the
   host/antenna closer or use the ESPHome proxy route of the integration.
+
+## Effects
+
+The WW controller has no native effect frames, so effects are **software
+animations**: the daemon sends a sequence of `0x2E` control frames and
+publishes the resulting brightness on the state topic. They are exposed as the
+MQTT light's `effect_list` (`None`, `Breathe`, `Candle`), so they appear in the
+Home Assistant light card.
+
+- `Breathe` — slow ramp 15% → 100% → 15% (12 steps, `0.5 s` between sends).
+- `Candle` — random walk between ~15% and 100%, random 0.5–1.2 s per step.
+- `None` — stops the animation and restores the brightness from before the
+  effect started.
+- Turning the light off also cancels the effect.
+
+Each step is one BLE command (~0.4 s sleep + write), so animations are slow by
+construction; fast strobing is not possible on this link.
+

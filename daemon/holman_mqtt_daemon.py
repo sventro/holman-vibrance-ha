@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import random
 import sys
 from datetime import datetime
 
@@ -85,6 +86,19 @@ KEEPALIVE_S = float(os.environ.get("HOLMAN_KEEPALIVE", "240.0"))
 MQTT_RETRY_DELAY = 15.0
 
 # ---------------------------------------------------------------------------
+# Software effects: the WW controller has no native effect frames, so the
+# daemon animates brightness by sending a sequence of 0x2E control frames.
+# Exposed to Home Assistant as the MQTT light's effect_list.
+# ---------------------------------------------------------------------------
+EFFECT_NONE = "None"
+EFFECT_BREATHE = "Breathe"
+EFFECT_CANDLE = "Candle"
+EFFECT_LIST = [EFFECT_NONE, EFFECT_BREATHE, EFFECT_CANDLE]
+# One full breathe cycle (percent), a slow up-and-down ramp.
+BREATHE_LEVELS = [15, 30, 45, 60, 75, 90, 100, 90, 75, 60, 45, 30]
+BREATHE_STEP_S = 0.5
+
+# ---------------------------------------------------------------------------
 # Runtime state
 # ---------------------------------------------------------------------------
 main_loop = None
@@ -92,6 +106,9 @@ mqtt_shared_client = None
 last_known_brightness = 100
 target_level = None
 current_level = None
+current_effect = EFFECT_NONE
+effect_task = None
+pre_effect_level = None
 
 
 def build_frame(level: int) -> bytes:
@@ -228,28 +245,109 @@ async def ble_keepalive_loop():
 
 async def ble_worker_loop():
     """Debounced worker: the latest requested level wins."""
-    global target_level, current_level, mqtt_shared_client, last_known_brightness
+    global target_level
     print("[ENGINE] Asynchronous Debounce Worker Loop fully initialized.", flush=True)
     while True:
         if target_level is not None:
             job_level = target_level
             target_level = None
             print(f"\n[WORKER] Deploying state update request: {job_level}%", flush=True)
-            success = await execute_ble_command(job_level)
-            if success:
-                current_level = job_level
-                if job_level == 0:
-                    state_data = {"state": "OFF"}
-                else:
-                    state_data = {"state": "ON", "brightness": job_level}
-                    last_known_brightness = job_level
-                if mqtt_shared_client and mqtt_shared_client.is_connected():
-                    mqtt_shared_client.publish(STATE_TOPIC, json.dumps(state_data), retain=True)
-                    print(f"[MQTT] Confirmed state synchronized to HAOS: {state_data}", flush=True)
-            else:
+            if not await apply_level(job_level):
                 print("[WORKER] Target command execution failed permanently.", flush=True)
             await asyncio.sleep(BLE_COOLDOWN)
         await asyncio.sleep(0.05)
+
+
+def _publish_state(job_level):
+    """Publish the JSON state payload (state, brightness, effect)."""
+    global last_known_brightness
+    if job_level == 0:
+        state_data = {"state": "OFF"}
+    else:
+        state_data = {"state": "ON", "brightness": job_level}
+        last_known_brightness = job_level
+    state_data["effect"] = current_effect
+    if mqtt_shared_client and mqtt_shared_client.is_connected():
+        mqtt_shared_client.publish(STATE_TOPIC, json.dumps(state_data), retain=True)
+        print(f"[MQTT] Confirmed state synchronized to HAOS: {state_data}", flush=True)
+
+
+async def apply_level(job_level: int) -> bool:
+    """Send one brightness command and publish the resulting state."""
+    global current_level
+    ok = await execute_ble_command(job_level)
+    if ok:
+        current_level = job_level
+        _publish_state(job_level)
+    return ok
+
+
+async def effect_loop(name: str):
+    """Animate the brightness for a software effect until cancelled."""
+    rnd = random.Random()
+    level = current_level or last_known_brightness or 100
+    while current_effect == name:
+        if name == EFFECT_BREATHE:
+            for step in BREATHE_LEVELS:
+                if current_effect != name:
+                    return
+                await apply_level(step)
+                await asyncio.sleep(BREATHE_STEP_S)
+        elif name == EFFECT_CANDLE:
+            level = max(35, min(100, level + rnd.uniform(-30, 30)))
+            if rnd.random() < 0.2:
+                level = max(15, level - rnd.uniform(20, 40))
+            if current_effect != name:
+                return
+            await apply_level(int(level))
+            await asyncio.sleep(rnd.uniform(0.5, 1.2))
+        else:
+            return
+
+
+async def _stop_effect_task():
+    global effect_task
+    if effect_task is not None:
+        task, effect_task = effect_task, None
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
+
+
+async def set_effect(name: str):
+    """Switch the active effect (None = off) and restart the animation."""
+    global current_effect, effect_task, pre_effect_level
+    if name not in EFFECT_LIST:
+        name = EFFECT_NONE
+    if name == current_effect:
+        return
+    await _stop_effect_task()
+    if name == EFFECT_NONE:
+        current_effect = EFFECT_NONE
+        print("[EFFECT] Effect cleared.", flush=True)
+        restore = pre_effect_level
+        pre_effect_level = None
+        if restore:
+            set_target_level_threadsafe(restore)
+        else:
+            _publish_state(current_level or last_known_brightness)
+        return
+    if pre_effect_level is None:
+        pre_effect_level = current_level or last_known_brightness
+    current_effect = name
+    print(f"[EFFECT] Effect started: {name}", flush=True)
+    effect_task = asyncio.create_task(effect_loop(name))
+
+
+async def turn_off():
+    """Turn the light off, cancelling any running effect."""
+    global current_effect, pre_effect_level
+    await _stop_effect_task()
+    current_effect = EFFECT_NONE
+    pre_effect_level = None
+    set_target_level_threadsafe(0)
 
 
 def set_target_level_threadsafe(level):
@@ -266,6 +364,8 @@ def publish_discovery(client):
         "state_topic": STATE_TOPIC,
         "brightness": True,
         "brightness_scale": 100,
+        "effect": True,
+        "effect_list": EFFECT_LIST,
         "device": {
             "identifiers": [f"holman_{BLE_MAC}"],
             "name": DEVICE_NAME,
@@ -303,13 +403,23 @@ def on_message(client, userdata, msg):
         return
     try:
         data = json.loads(msg.payload.decode().strip())
-        target_state = str(data.get("state", "OFF")).upper()
+        target_state = str(data.get("state", "")).upper()
+        effect = data.get("effect")
+        if effect is not None and effect != current_effect:
+            print(f"[MQTT] Effect request: {effect}", flush=True)
+            if main_loop:
+                main_loop.call_soon_threadsafe(
+                    lambda e=effect: asyncio.ensure_future(set_effect(e))
+                )
+            return
         if target_state == "OFF":
-            level = 0
-        else:
+            if main_loop:
+                main_loop.call_soon_threadsafe(lambda: asyncio.ensure_future(turn_off()))
+            return
+        if target_state == "ON" or "brightness" in data:
             level = int(data.get("brightness", last_known_brightness))
-        if main_loop:
-            main_loop.call_soon_threadsafe(set_target_level_threadsafe, level)
+            if main_loop:
+                main_loop.call_soon_threadsafe(set_target_level_threadsafe, level)
     except Exception as exc:  # noqa: BLE001
         print(f"[MQTT ERROR] Failed parsing inbound payload: {exc}", flush=True)
 
