@@ -39,6 +39,7 @@ Environment variables:
 | `MQTT_TOPIC` | no | `homeassistant/light/garden_lights` | discovery / state / command prefix |
 | `HOLMAN_NAME` | no | `Garden Lights` | entity name |
 | `HOLMAN_SCAN_TIMEOUT` | no | `7.0` | seconds per scan attempt |
+| `HOLMAN_ADAPTER` | no | | BlueZ adapter for scan/connect (e.g. `hci1`); empty = Bleak default (first powered adapter) |
 | `HOLMAN_RETRY_DELAY` | no | `45.0` | seconds between attempts |
 | `HOLMAN_MAX_ATTEMPTS` | no | `5` | attempts per command |
 | `HOLMAN_IDENTIFY_TIMEOUT` | no | `5.0` | wait for the `0x1F` reply |

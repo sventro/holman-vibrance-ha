@@ -74,6 +74,10 @@ MODEL_NAME = (
 # server accepts connections (measured ~45 s after a full power cycle on the
 # WW controller; a link at -90 dBm fails about half its attempts).
 BLE_SCAN_TIMEOUT = float(os.environ.get("HOLMAN_SCAN_TIMEOUT", "7.0"))
+# BlueZ adapter to scan/connect on (e.g. "hci1" for the USB dongle). Empty =
+# Bleak's default, which is "the first powered adapter" and can change across
+# reboots when there is more than one radio.
+BLE_ADAPTER = os.environ.get("HOLMAN_ADAPTER", "").strip() or None
 BLE_CONN_TIMEOUT = float(os.environ.get("HOLMAN_CONN_TIMEOUT", "10.0"))
 BLE_MAX_ATTEMPTS = int(os.environ.get("HOLMAN_MAX_ATTEMPTS", "5"))
 BLE_RETRY_DELAY = float(os.environ.get("HOLMAN_RETRY_DELAY", "45.0"))
@@ -143,7 +147,11 @@ async def _open_session():
         client = None
         try:
             print(f"[BLE] Scanning for {BLE_MAC} (attempt {attempt}/{BLE_MAX_ATTEMPTS})...", flush=True)
-            device = await BleakScanner.find_device_by_address(BLE_MAC, timeout=BLE_SCAN_TIMEOUT)
+            device = await BleakScanner.find_device_by_address(
+                BLE_MAC,
+                timeout=BLE_SCAN_TIMEOUT,
+                **({"bluez": {"adapter": BLE_ADAPTER}} if BLE_ADAPTER else {}),
+            )
             if device is None:
                 print(f"[BLE WARNING] Peripheral missed scan window on attempt {attempt}.", flush=True)
                 if attempt < BLE_MAX_ATTEMPTS:
